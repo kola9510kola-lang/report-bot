@@ -6,10 +6,10 @@ from aiogram import Bot, Dispatcher, types
 from aiogram.filters import Command
 from aiogram.webhook.aiohttp_server import SimpleRequestHandler, setup_application
 
-# ==== НАСТРОЙКИ (берутся из переменных окружения Render) ====
+# ==== НАСТРОЙКИ ====
 BOT_TOKEN = os.getenv("BOT_TOKEN")
 ADMIN_ID = int(os.getenv("ADMIN_ID", "0"))
-WEBHOOK_HOST = os.getenv("RENDER_EXTERNAL_URL")  # Render даёт автоматически
+WEBHOOK_HOST = os.getenv("RENDER_EXTERNAL_URL")
 WEBHOOK_PATH = "/webhook"
 WEBHOOK_URL = f"{WEBHOOK_HOST}{WEBHOOK_PATH}"
 
@@ -22,33 +22,48 @@ reports = {}
 async def start(msg: types.Message):
     await msg.answer(
         "Пришли /report @username причина\n"
-        "Например: /report @spamer123 рассылка спама"
+        "Или список: /report @user1, @user2, @user3 причина"
     )
 
 @dp.message(Command("report"))
 async def report(msg: types.Message):
     args = msg.text.split(maxsplit=2)
     if len(args) < 3:
-        await msg.answer("Формат: /report @username причина")
+        await msg.answer("Формат: /report @user1, @user2 причина")
         return
 
-    target, reason = args[1], args[2]
+    targets_str = args[1]
+    reason = args[2]
+    
+    targets = [t.strip() for t in targets_str.replace(',', ' ').split() if t.strip()]
+    
+    if not targets:
+        await msg.answer("Не найдены юзернеймы.")
+        return
+
+    await msg.answer(f"⏳ Начинаю отправку жалоб на {len(targets)} целей...")
+
     user_id = msg.from_user.id
+    success_count = 0
 
-    reports.setdefault(target, []).append({
-        "from": user_id,
-        "reason": reason
-    })
+    for target in targets:
+        reports.setdefault(target, []).append({
+            "from": user_id,
+            "reason": reason
+        })
+        
+        try:
+            await bot.send_message(
+                ADMIN_ID,
+                f"🚨 Новая жалоба\nЦель: {target}\nОт: {user_id}\nПричина: {reason}\nВсего: {len(reports[target])}"
+            )
+            success_count += 1
+        except Exception as e:
+            await msg.answer(f"❌ Ошибка по {target}: {e}")
+        
+        await asyncio.sleep(1.5)
 
-    await msg.answer(f"✅ Жалоба на {target} принята. Всего: {len(reports[target])}")
-
-    try:
-        await bot.send_message(
-            ADMIN_ID,
-            f"🚨 Новая жалоба\nЦель: {target}\nОт: {user_id}\nПричина: {reason}\nВсего: {len(reports[target])}"
-        )
-    except Exception:
-        pass
+    await msg.answer(f"✅ Готово! Отправлено жалоб на {success_count} из {len(targets)}.")
 
 @dp.message(Command("stats"))
 async def stats(msg: types.Message):
